@@ -85,6 +85,12 @@ def load_phones_map() -> dict:
     return json.loads(f.read_text()) if f.exists() else {}
 
 
+def resolve_manager_name(num, phones_map, call=None):
+    """Имя менеджера по номеру на дату звонка (номера переходят между сотрудниками)."""
+    from manager_stats import resolve_manager_name as _r
+    return _r(num, phones_map, call)
+
+
 def load_agents() -> dict:
     f = DATA_DIR / "agents.json"
     return json.loads(f.read_text()) if f.exists() else {}
@@ -120,7 +126,7 @@ def export_problem_calls_excel(
             manager_num = call.get("answered_phone_number") or call.get("caller_number", "")
             client_num  = call.get("caller_number", "")
 
-        manager_name = phones_map.get(manager_num, manager_num or "—")
+        manager_name = resolve_manager_name(manager_num, phones_map, call) or manager_num or "—"
 
         start_raw = call.get("start_time") or call.get("registration_time") or ""
         try:
@@ -372,7 +378,7 @@ def _build_rows_for_calls(calls: list, phones_map: dict, agents: dict, date_pref
             manager_num = call.get("answered_phone_number") or call.get("caller_number", "")
             client_num  = call.get("caller_number", "")
 
-        manager_name = phones_map.get(manager_num, manager_num or "—")
+        manager_name = resolve_manager_name(manager_num, phones_map, call) or manager_num or "—"
 
         start_raw = call.get("start_time") or call.get("registration_time") or ""
         try:

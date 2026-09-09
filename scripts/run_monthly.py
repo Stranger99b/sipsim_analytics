@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from manager_stats import (
     format_manager_scorecard, format_manager_block,
     compute_callback_recovery, load_phones_map,
-    compute_stats, load_analyses_for_date,
+    compute_stats, load_analyses_for_date, resolve_manager_name,
 )
 from direction_stats import format_direction_block, get_direction_stats
 from export_excel import export_period_excel
@@ -154,7 +154,7 @@ def build_monthly_agent_block(dates: list, phones_map: dict, label: str) -> str:
 
         call_type = call.get("call_type", "")
         manager_num = call.get("caller_number", "") if call_type == "outbound" else (call.get("answered_phone_number") or "")
-        manager_name = phones_map.get(manager_num, manager_num or "—")
+        manager_name = resolve_manager_name(manager_num, phones_map, call) or manager_num or "—"
 
         agent_name = a.get("agent_name", "Агент")
         agent_phone = call.get("target_number", "") if call_type == "outbound" else call.get("caller_number", "")

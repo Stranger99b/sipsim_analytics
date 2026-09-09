@@ -21,8 +21,14 @@ MANAGERS_CONFIG_FILE = DATA_DIR / "managers.json"
 
 def load_phones_map() -> dict:
     """
-    number (+375...) → имя менеджера.
+    number (+375...) → имя менеджера ЛИБО список периодов владения номером.
     Берёт из managers.json (пользовательская настройка) или генерирует из phones_cache.json.
+
+    Номера переходят между сотрудниками (напр. 116 +375447706988: Лазарчук → Гоман
+    Карина с 09.09.2026), поэтому значение может быть списком
+    [{"name": ...}, {"from": "YYYY-MM-DD", "name": ...}] — разбирает resolve_manager_name.
+    Имя по номеру брать ТОЛЬКО через resolve_manager_name/get_manager_name, не через
+    phones_map.get(): прямой .get() вернёт список и перепишет историю задним числом.
     """
     # Сначала пользовательский конфиг
     if MANAGERS_CONFIG_FILE.exists():
@@ -42,8 +48,33 @@ def load_phones_map() -> dict:
     return mapping
 
 
+def call_day(call: dict) -> str | None:
+    """Дата звонка YYYY-MM-DD из CDR (start_time / registration_time). None если нет."""
+    raw = (call or {}).get("start_time") or (call or {}).get("registration_time") or ""
+    return raw[:10] if len(raw) >= 10 else None
+
+
+def resolve_manager_name(num: str, phones_map: dict, call: dict = None) -> str | None:
+    """Имя менеджера по номеру НА ДАТУ ЗВОНКА.
+
+    Значение в managers.json — строка (номер всегда был за одним человеком) либо список
+    периодов [{"name": ...}, {"from": "YYYY-MM-DD", "name": ...}]: действует запись с
+    наибольшим "from" <= дата звонка (запись без "from" — с самого начала). Без даты
+    звонка берём последнего владельца.
+    """
+    val = phones_map.get(num)
+    if val is None or isinstance(val, str):
+        return val
+    day = call_day(call) if call else None
+    name = None
+    for period in sorted(val, key=lambda p: p.get("from") or ""):
+        if not period.get("from") or (day is None) or period["from"] <= day:
+            name = period.get("name")
+    return name
+
+
 def get_manager_name(call: dict, phones_map: dict) -> str | None:
-    """Определяет менеджера по номеру телефона из phones_map.
+    """Определяет менеджера по номеру телефона из phones_map на дату звонка.
     Возвращает None если номер не найден в phones_map — такие звонки не учитываются в статистике менеджеров.
     Для входящих пропущенных (answered_phone_number пуст) вернёт None, т.к. неизвестно кто должен был ответить.
     """
@@ -52,7 +83,7 @@ def get_manager_name(call: dict, phones_map: dict) -> str | None:
         num = call.get("caller_number", "")
     else:
         num = call.get("answered_phone_number") or ""
-    return phones_map.get(num)  # None если не менеджер
+    return resolve_manager_name(num, phones_map, call)  # None если не менеджер
 
 
 PRODUCTIVE_OUTBOUND = {"booked", "interested"}

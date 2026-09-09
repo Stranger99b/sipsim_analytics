@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent.parent / ".env")
 sys.path.insert(0, str(Path(__file__).parent))
 
-from manager_stats import get_weekly_manager_block, format_manager_scorecard, compute_callback_recovery, load_phones_map, compute_stats, load_analyses_for_date
+from manager_stats import get_weekly_manager_block, format_manager_scorecard, compute_callback_recovery, load_phones_map, compute_stats, load_analyses_for_date, resolve_manager_name
 from direction_stats import get_weekly_direction_block
 from send_telegram import send_message
 
@@ -172,7 +172,7 @@ def build_weekly_agent_block(end_date: datetime) -> str:
         else:
             manager_num = call.get("answered_phone_number") or ""
             agent_phone = call.get("caller_number", "")
-        manager_name = phones_map.get(manager_num, manager_num or "—")
+        manager_name = resolve_manager_name(manager_num, phones_map, call) or manager_num or "—"
         agent_name = a.get("agent_name", "Агент")
         agent_label = f"{agent_name} ({agent_phone})" if agent_phone else agent_name
 
