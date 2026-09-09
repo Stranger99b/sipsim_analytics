@@ -120,12 +120,19 @@ def compute_callback_recovery(calls: list) -> dict:
     }
 
 
+# Уволенные: в рейтинги и скоркарты не попадают, даже если в периоде есть их звонки
+# (решение пользователя 09.09.2026 — Лазарчук убрать из рейтинга уже за сентябрь).
+# Сами звонки остаются в CDR, транскрибации и анализе — исчезает только строка рейтинга.
+EX_MANAGERS = {"Лазарчук Кристина"}
+
+
 def compute_stats(calls: list, analyses: dict, phones_map: dict) -> dict:
     """
     analyses: {public_id: analysis_dict}
     Возвращает {manager_name: stats_dict}
     Рейтинг строится только по входящим звонкам.
     Исходящие с продуктивным исходом (booked/interested) учитываются в качестве.
+    Уволенные (EX_MANAGERS) в результат не попадают.
     """
     stats = defaultdict(lambda: {
         # Общие счётчики (для информации)
@@ -153,7 +160,7 @@ def compute_stats(calls: list, analyses: dict, phones_map: dict) -> dict:
 
     for call in calls:
         manager = get_manager_name(call, phones_map)
-        if not manager:
+        if not manager or manager in EX_MANAGERS:
             continue
         s = stats[manager]
         s["total"] += 1
