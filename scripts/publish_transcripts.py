@@ -51,10 +51,13 @@ def _theme_ru(pid):
 SHEET_ID = "1cxUyebJDQEC1u5qI-Yqs0hR28hzVNkLpufeGhTKYbbQ"
 CREDS = "/home/user/Analytics_salebot/data/gsheets_credentials.json"
 
-# «Лазарчук Кристина» оставлена намеренно: уволена 09.09.2026, но её звонки
-# есть в исторических периодах (недельные/месячные отчёты за прошлое).
-MANAGERS = {"Фёдорова Анастасия", "Рогачевская Карина", "Яршевич Екатерина",
-            "Гоман Карина", "Лазарчук Кристина"}
+# Чьи звонки разбираем. Уволенные тоже здесь: их звонки есть в прошлых периодах,
+# но в рейтинги они не попадают (EX_MANAGERS в manager_stats).
+import sys as _sys
+_sys.path.insert(0, "/home/user/Analytics_salebot/team")
+import team_registry as _team   # единый реестр команды, правится через team/team.py
+
+MANAGERS = _team.sipsim_managers()
 MONTHS_RU = {1: "Январь", 2: "Февраль", 3: "Март", 4: "Апрель", 5: "Май", 6: "Июнь",
              7: "Июль", 8: "Август", 9: "Сентябрь", 10: "Октябрь", 11: "Ноябрь", 12: "Декабрь"}
 OUTCOME_RU = {"booked": "Бронь", "interested": "Интерес", "not_interested": "Не интересно",

@@ -121,9 +121,13 @@ def compute_callback_recovery(calls: list) -> dict:
 
 
 # Уволенные: в рейтинги и скоркарты не попадают, даже если в периоде есть их звонки
-# (решение пользователя 09.09.2026 — Лазарчук убрать из рейтинга уже за сентябрь).
-# Сами звонки остаются в CDR, транскрибации и анализе — исчезает только строка рейтинга.
-EX_MANAGERS = {"Лазарчук Кристина"}
+# (решение пользователя 09.09.2026). Сами звонки остаются в CDR, транскрибации и
+# анализе — исчезает только строка рейтинга. Список ведёт реестр команды.
+import sys as _sys
+_sys.path.insert(0, "/home/user/Analytics_salebot/team")
+import team_registry as _team   # единый реестр команды, правится через team/team.py
+
+EX_MANAGERS = _team.sipsim_ex_managers()
 
 
 def compute_stats(calls: list, analyses: dict, phones_map: dict) -> dict:

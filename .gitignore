@@ -8,3 +8,4 @@ __pycache__/
 data/transcript_index.json
 data/topics/
 data/scripts/
+data/managers.json.bak
