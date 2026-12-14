@@ -18,6 +18,7 @@
 import sys
 import json
 import argparse
+import re
 from calendar import monthrange
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -62,6 +63,7 @@ ANALYSIS_PROMPT = """Ты — аналитик колл-центра турис�
   "direction": "название тура/направления (Питер, Карелия, Дагестан, Мурманск, ...) или null если не упоминалось",
   "quality_score": 3,
   "outcome": "interested|not_interested|booked|callback|client_unavailable|info_only|complaint|wrong_number",
+  "booking_confirmation": "дословная реплика менеджера о том, что новая бронь зафиксирована, или пустая строка",
   "issues": [],
   "objections": [],
   "manager_highlights": "1-2 предложения об оценке работы менеджера"
@@ -80,7 +82,10 @@ ANALYSIS_PROMPT = """Ты — аналитик колл-центра турис�
 - Если клиент задал конкретный вопрос и получил точный ответ за короткое время — оценка 4.
 - Если исходящий звонок и клиент сказал что занят/недоступен — исход client_unavailable, оценка 3, никаких issues.
 - НЕ штрафуй за "не уточнил даты/количество" если у клиента не было запроса на тур.
-- Ставь booked, только если в разговоре подтверждена новая бронь.
+- Ставь booked, только если клиент согласился на конкретный тур и менеджер прямо подтвердил,
+  что новая бронь уже зафиксирована в ходе звонка. Просьба клиента забронировать, обещание
+  менеджера оформить позже, отправка данных в чат или обсуждение существующей брони не считаются.
+  При booked приведи в booking_confirmation дословную реплику менеджера о фиксации брони.
 
 Возможные issues: "грубость", "не перезвонил", "долгое ожидание", "не предложил альтернативу",
 "не уточнил даты/количество человек", "бросил трубку", "не взял контакт"
@@ -94,6 +99,17 @@ def load_agents() -> dict:
     if AGENTS_FILE.exists():
         return json.loads(AGENTS_FILE.read_text())
     return {}
+
+
+def _contains_quote(transcript, quote):
+    if not isinstance(quote, str) or not quote.strip():
+        return False
+
+    def words(text):
+        return " ".join(re.findall(r"\w+", text.casefold()))
+
+    phrase = words(quote)
+    return bool(phrase) and f" {phrase} " in f" {words(transcript)} "
 
 
 def _prepare_analysis(transcript_data, agents, force):
@@ -151,6 +167,9 @@ def _prepare_analysis(transcript_data, agents, force):
         quality = parsed["quality_score"]
         if type(quality) is not int or not 1 <= quality <= 5 or parsed["outcome"] not in OUTCOMES:
             raise ValueError("неверное качество или исход звонка")
+        confirmation = parsed.get("booking_confirmation")
+        if parsed["outcome"] == "booked" and not _contains_quote(transcript, confirmation):
+            raise ValueError("у брони нет дословного подтверждения в расшифровке")
         for key in ("issues", "objections"):
             if not isinstance(parsed[key], list) or any(not isinstance(item, str) for item in parsed[key]):
                 raise ValueError("ожидался список замечаний или возражений")
@@ -161,6 +180,8 @@ def _prepare_analysis(transcript_data, agents, force):
             "direction", "quality_score", "outcome", "issues", "objections", "manager_highlights",
         )}
         result.update(public_id=public_id, is_agent=is_agent)
+        if result["outcome"] == "booked":
+            result["booking_confirmation"] = confirmation.strip()
         if is_agent:
             result["agent_name"] = agent_name
         return result
