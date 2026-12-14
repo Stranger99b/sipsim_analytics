@@ -1,8 +1,10 @@
 # 📞 SIPSIM Analytics — Аналитика звонков GoTrips
 
-Автоматическая система анализа телефонных звонков менеджеров туристической компании **GoTrips**.
-
-Каждый день система забирает все звонки из IP-телефонии SIPSIM, транскрибирует их через **Deepgram** и анализирует через **Claude AI** — малыми порциями, чтобы данные готовились заранее. С 14.07.2026 **дневной отчёт в Telegram отключён**: дневной прогон делает только обработку (fetch → transcribe → analyze). РОП получает **только недельный отчёт** (каждый понедельник) с рейтингом менеджеров и AI-аудитом.
+Система анализирует телефонные звонки отдела продаж GoTrips. Утром она загружает данные
+из SIPSIM, расшифровывает записи через Deepgram и рассчитывает базовую оценку звонков через Claude.
+Вечером GPT через Codex CLI определяет темы входящих звонков и проверяет выполнение чеклистов
+для [дашборда менеджеров в Google Sheets](https://github.com/Stranger99b/Analytics_salebot/tree/master/dashboard_manager_google_sheets).
+РОП получает недельный отчёт в Telegram по понедельникам.
 
 ---
 
@@ -21,7 +23,7 @@
 ничего не шлёт:
 - fetch CDR из SIPSIM → транскрибация (Deepgram) → AI-анализ каждого звонка (Claude)
   → `data/analysis/*.json`.
-- Отчёт, AI-аудит дня и Excel больше НЕ строятся в дневном прогоне (перенесено в недельный).
+- Сводка и AI-аудит входят в недельный отчёт. Excel формируется отдельным скриптом `export_excel.py`.
 
 ### Еженедельный отчёт в Telegram (понедельник, 08:00) — единственный отчёт РОПу
 - Агрегат за 7 дней
@@ -39,6 +41,9 @@ sipsim_analytics/
 │   ├── fetch_calls.py       # Забирает CDR из SIPSIM API
 │   ├── transcribe.py        # Транскрибирует через Deepgram nova-2 (ru)
 │   ├── analyze_calls.py     # AI-анализ каждого звонка через Claude
+│   ├── classify_calls.py    # Классифицирует входящие звонки для дашборда
+│   ├── score_scripts.py     # Оценивает выполнение чеклистов
+│   ├── call_model.py        # Запрашивает и проверяет ответы модели для этих этапов
 │   ├── manager_stats.py     # Агрегация статистики по менеджерам
 │   ├── direction_stats.py   # Спрос по направлениям туров
 │   ├── export_excel.py      # Excel с транскриптами для РОПа
@@ -49,6 +54,8 @@ sipsim_analytics/
 │   ├── calls/               # CDR JSON по датам (YYYY-MM-DD.json)
 │   ├── transcripts/         # Транскрипты по public_id
 │   ├── analysis/            # AI-анализ по public_id
+│   ├── topics/              # Тема и признак продажи по public_id
+│   ├── scripts/             # Оценка чеклиста по public_id
 │   ├── reports/             # Excel-файлы отчётов
 │   ├── phones_cache.json    # Кэш справочника телефонов
 │   └── managers.json        # Маппинг номер → имя менеджера
@@ -58,21 +65,16 @@ sipsim_analytics/
 ### Пайплайн
 
 ```
-SIPSIM API /calls
-      ↓
-  fetch_calls.py  →  data/calls/YYYY-MM-DD.json
-      ↓
-  transcribe.py   →  data/transcripts/{public_id}.json
-  (Deepgram nova-2, ru, diarize)
-      ↓
-  analyze_calls.py  →  data/analysis/{public_id}.json
-  (Claude AI: score, outcome, direction, issues)
-      ↓
-  run_daily.py
-  ├── manager_stats.py   → блок по менеджерам
-  ├── direction_stats.py → блок по направлениям
-  ├── export_excel.py    → calls_YYYY-MM-DD.xlsx
-  └── send_telegram.py   → текст + Excel в Telegram
+run_daily.py
+  fetch_calls.py → data/calls/YYYY-MM-DD.json
+  transcribe.py → data/transcripts/{public_id}.json
+  analyze_calls.py → data/analysis/{public_id}.json
+
+Вечерняя подготовка дашборда
+  classify_calls.py → data/topics/{public_id}.json
+  score_scripts.py → data/scripts/{public_id}.json
+
+run_weekly.py → недельная сводка в Telegram
 ```
 
 ---
@@ -83,7 +85,8 @@ SIPSIM API /calls
 |-----------|------------|
 | IP-телефония | [SIPSIM](https://sipsim.by) API v1 |
 | Транскрипция | [Deepgram](https://deepgram.com) nova-2, язык: ru, diarize |
-| AI-анализ | [Claude](https://anthropic.com) (Sonnet 4.6) через Claude Code CLI |
+| Базовая оценка звонка | [Claude](https://anthropic.com) через Claude Code CLI |
+| Темы и оценка по чеклистам | GPT через Codex CLI |
 | Отчёты | Telegram Bot API |
 | Excel | openpyxl |
 | Расписание | cron |
@@ -145,8 +148,8 @@ python3 run_daily.py
 # За конкретную дату
 python3 run_daily.py --date 2026-05-10
 
-# Только отчёт (если данные уже есть)
-python3 run_daily.py --date 2026-05-10 --no-transcribe --no-analyze
+# Базовый анализ из готовых транскриптов
+python3 run_daily.py --date 2026-05-10 --no-transcribe
 
 # Недельный отчёт
 python3 run_weekly.py
@@ -159,9 +162,29 @@ python3 analyze_calls.py --date 2026-05-10
 
 ---
 
+## Темы звонков и оценка по чеклистам
+
+Для дашборда менеджеров `classify_calls.py` сохраняет тему и признак продажи в `data/topics/`.
+Затем `score_scripts.py` сохраняет оценку выполнения чеклиста в `data/scripts/` для тем
+продажи, сервиса по туру, оплаты и отмены или возврата. Cron запускает этапы в 23:05 и 23:12.
+
+Оба этапа используют авторизованный Codex CLI и модель `gpt-6.2-sol`. Короткие звонки
+объединяются в группы до четырёх за запрос, чтобы снизить расход квоты. Модель можно задать
+через `SIPSIM_CALL_MODEL` или `--model`. Имя модели с префиксом `claude-` выбирает Claude CLI.
+На сервере используется установленный VPN-лаунчер Codex, если он доступен. Путь можно
+задать явно через `SIPSIM_CODEX_BIN`.
+
+Для заполнения пропусков за месяц запустите команды из корня проекта. Готовые результаты
+переиспользуются, а звонки с ошибкой модели остаются доступны для повторного расчёта.
+
+```sh
+python3 scripts/classify_calls.py --month YYYY-MM
+python3 scripts/score_scripts.py --month YYYY-MM
+```
+
 ## Excel-отчёт для РОПа
 
-Каждый день к тексту в Telegram прикрепляется Excel-файл `calls_YYYY-MM-DD.xlsx`:
+`export_excel.py` формирует файл `calls_YYYY-MM-DD.xlsx` с деталями звонков.
 
 | Столбец | Содержимое |
 |---------|-----------|
