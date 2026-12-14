@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Callable
 
 
-MODEL = os.environ.get("SIPSIM_CALL_MODEL", "gpt-6.2-sol")
+MODEL = os.environ.get("SIPSIM_CALL_MODEL", "").strip() or "gpt-6.2-sol"
 LOCAL_BIN = Path.home() / ".local" / "bin"
 CODEX_VPN = LOCAL_BIN.parent / "share" / "vpn-ai" / "bin" / "codex"
 
@@ -28,8 +28,12 @@ class CallTask:
     validate: Callable[[object], dict]
 
 
+def _uses_claude(model):
+    return model.startswith("claude-") or model in {"haiku", "sonnet", "opus"}
+
+
 def model_command(model):
-    if model.startswith("claude-"):
+    if _uses_claude(model):
         claude = shutil.which("claude") or str(LOCAL_BIN / "claude")
         return [claude, "--print", "--model", model, "--tools", ""]
 
@@ -134,7 +138,7 @@ def _complete_batch(tasks, model):
 
 def complete_calls(tasks, model, workers, delay, label):
     # При выборе Claude сохраняем прежний порядок обработки по одному звонку.
-    batches = [[task] for task in tasks] if model.startswith("claude-") else list(_batches(tasks))
+    batches = [[task] for task in tasks] if _uses_claude(model) else list(_batches(tasks))
     print(f"[{label}] к обработке: {len(tasks)}, запросов к модели: {len(batches)}", flush=True)
 
     def run(batch):

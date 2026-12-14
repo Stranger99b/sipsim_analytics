@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Ежедневная обработка SIPSIM: fetch CDR → транскрибация (Deepgram) → AI-анализ (Claude).
+Ежедневная обработка SIPSIM: fetch CDR → транскрибация (Deepgram) → AI-анализ (Codex CLI).
 
 Отчёт РОПу НЕ строится и в Telegram НЕ отправляется — в Telegram остаётся только
 недельный отчёт (run_weekly.py, Пн, с AI-аудитом). Дневная обработка малыми порциями
@@ -55,7 +55,7 @@ def main():
     else:
         print("[run_daily] Skipping fetch+transcribe (--no-transcribe)")
 
-    # 3. AI-анализ каждого звонка (Claude) → data/analysis/*.json
+    # 3. Базовая оценка звонков → data/analysis/*.json
     if not args.no_analyze:
         print("\n[run_daily] Step 3: Analyzing calls...")
         analyze_date(target_date)

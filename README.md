@@ -1,8 +1,8 @@
 # 📞 SIPSIM Analytics — Аналитика звонков GoTrips
 
 Система анализирует телефонные звонки отдела продаж GoTrips. Утром она загружает данные
-из SIPSIM, расшифровывает записи через Deepgram и рассчитывает базовую оценку звонков через Claude.
-Вечером GPT через Codex CLI определяет темы входящих звонков и проверяет выполнение чеклистов
+из SIPSIM, расшифровывает записи через Deepgram и рассчитывает базовую оценку звонков через GPT.
+Вечером GPT через Codex CLI определяет темы, проверяет чеклисты и разбирает проблемные звонки
 для [дашборда менеджеров в Google Sheets](https://github.com/Stranger99b/Analytics_salebot/tree/master/dashboard_manager_google_sheets).
 РОП получает недельный отчёт в Telegram по понедельникам.
 
@@ -21,7 +21,7 @@
 ### Ежедневная обработка (07:30) — БЕЗ Telegram
 С 14.07.2026 дневной прогон (`run_daily.py`) делает только обработку данных и в Telegram
 ничего не шлёт:
-- fetch CDR из SIPSIM → транскрибация (Deepgram) → AI-анализ каждого звонка (Claude)
+- fetch CDR из SIPSIM → транскрибация (Deepgram) → базовая оценка звонков (GPT через Codex CLI)
   → `data/analysis/*.json`.
 - Сводка и AI-аудит входят в недельный отчёт. Excel формируется отдельным скриптом `export_excel.py`.
 
@@ -40,10 +40,11 @@ sipsim_analytics/
 ├── scripts/
 │   ├── fetch_calls.py       # Забирает CDR из SIPSIM API
 │   ├── transcribe.py        # Транскрибирует через Deepgram nova-2 (ru)
-│   ├── analyze_calls.py     # AI-анализ каждого звонка через Claude
+│   ├── analyze_calls.py     # Базовая оценка, исход и замечания
 │   ├── classify_calls.py    # Классифицирует входящие звонки для дашборда
 │   ├── score_scripts.py     # Оценивает выполнение чеклистов
-│   ├── call_model.py        # Запрашивает и проверяет ответы модели для этих этапов
+│   ├── deep_analysis.py     # Наставнический разбор проблемных звонков
+│   ├── call_model.py        # Запрашивает и проверяет ответы модели
 │   ├── manager_stats.py     # Агрегация статистики по менеджерам
 │   ├── direction_stats.py   # Спрос по направлениям туров
 │   ├── export_excel.py      # Excel с транскриптами для РОПа
@@ -56,6 +57,7 @@ sipsim_analytics/
 │   ├── analysis/            # AI-анализ по public_id
 │   ├── topics/              # Тема и признак продажи по public_id
 │   ├── scripts/             # Оценка чеклиста по public_id
+│   ├── deep/                # Разбор проблемного звонка по public_id
 │   ├── reports/             # Excel-файлы отчётов
 │   ├── phones_cache.json    # Кэш справочника телефонов
 │   └── managers.json        # Маппинг номер → имя менеджера
@@ -73,6 +75,7 @@ run_daily.py
 Вечерняя подготовка дашборда
   classify_calls.py → data/topics/{public_id}.json
   score_scripts.py → data/scripts/{public_id}.json
+  deep_analysis.py → data/deep/{public_id}.json
 
 run_weekly.py → недельная сводка в Telegram
 ```
@@ -85,8 +88,7 @@ run_weekly.py → недельная сводка в Telegram
 |-----------|------------|
 | IP-телефония | [SIPSIM](https://sipsim.by) API v1 |
 | Транскрипция | [Deepgram](https://deepgram.com) nova-2, язык: ru, diarize |
-| Базовая оценка звонка | [Claude](https://anthropic.com) через Claude Code CLI |
-| Темы и оценка по чеклистам | GPT через Codex CLI |
+| Базовая оценка, темы, чеклисты и детальный разбор звонков | GPT через Codex CLI |
 | Отчёты | Telegram Bot API |
 | Excel | openpyxl |
 | Расписание | cron |
@@ -182,6 +184,20 @@ python3 scripts/classify_calls.py --month YYYY-MM
 python3 scripts/score_scripts.py --month YYYY-MM
 ```
 
+## Восстановление оценок и разборов звонков
+
+Базовая оценка в `data/analysis/` содержит качество, исход и замечания. `deep_analysis.py`
+отбирает входящие звонки с низкой оценкой, замечаниями или жалобой и сохраняет рекомендации
+и дословные цитаты в `data/deep/`. Он запускается в 23:20 по серверному времени.
+
+Чтобы заполнить пропуски за месяц, восстановите базовые оценки и запустите разбор. Базовый
+анализ повторно обрабатывает записи со старым статусом `unknown`.
+
+```sh
+python3 scripts/analyze_calls.py --month YYYY-MM
+python3 scripts/deep_analysis.py --month YYYY-MM
+```
+
 ## Excel-отчёт для РОПа
 
 `export_excel.py` формирует файл `calls_YYYY-MM-DD.xlsx` с деталями звонков.
@@ -232,7 +248,7 @@ python3 scripts/score_scripts.py --month YYYY-MM
 
 #### 1. Качество разговора — 70 баллов (главный критерий)
 
-Claude прослушивает каждый звонок и ставит оценку **1–5**. Средняя оценка за неделю умножается на 14.
+Базовый AI-анализ ставит оценку **1–5** по расшифровке звонка. Средняя оценка за неделю умножается на 14.
 
 | Средняя оценка | Баллы | Что это значит |
 |:---:|:---:|---|
