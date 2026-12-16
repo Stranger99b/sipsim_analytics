@@ -36,7 +36,6 @@ CALLS_DIR = DATA_DIR / "calls"
 TRANSCRIPTS_DIR = DATA_DIR / "transcripts"
 DEEP_DIR = DATA_DIR / "deep"
 DEEP_DIR.mkdir(parents=True, exist_ok=True)
-CLAUDE_MODEL = "claude-haiku-4-5"
 
 # Qwen остаётся доступен при явном выборе движка.
 _LOCAL_BIN = os.path.expanduser("~/.local/bin")
@@ -171,8 +170,6 @@ def analyze_deep(public_id: str, force: bool = False, engine: str = "codex",
                 if attempt == 0:
                     time.sleep(4)
         print("[deep] Qwen недоступен, использую резервную модель", flush=True)
-    if engine == "claude" and model == MODEL:
-        model = CLAUDE_MODEL
     try:
         return complete(task, model)
     except ModelError as exc:
@@ -209,8 +206,6 @@ def backfill(ids, workers=3, force=False, engine="codex", model=MODEL):
     print(f"[deep] кандидатов: {len(ids)}, к разбору: {len(todo)}, воркеров: {workers}, "
           f"движок: {engine}, модель: {model}", flush=True)
     if engine != "qwen":
-        if engine == "claude" and model == MODEL:
-            model = CLAUDE_MODEL
         tasks = [task for pid in todo if (task := _deep_task(pid, DEEP_DIR / f"{pid}.json"))]
         return complete_calls(tasks, model, workers, delay=0, label="deep")
 
@@ -227,7 +222,7 @@ def main():
     ap.add_argument("--start"); ap.add_argument("--end")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--engine", default="codex", choices=["codex", "qwen", "claude"])
+    ap.add_argument("--engine", default="codex", choices=["codex", "qwen"])
     ap.add_argument("--model", default=MODEL, help=f"по умолчанию {MODEL}")
     a = ap.parse_args()
     if a.start:

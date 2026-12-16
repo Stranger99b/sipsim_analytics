@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -12,7 +13,9 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Callable
 
 
-MODEL = os.environ.get("SIPSIM_CALL_MODEL", "").strip() or "gpt-6.2-sol"
+MODEL = os.environ.get("SIPSIM_CALL_MODEL", "").strip() or "gpt-6.1-terra"
+CLASSIFY_MODEL = (os.environ.get("SIPSIM_CLASSIFY_MODEL", "").strip()
+                  or os.environ.get("SIPSIM_CALL_MODEL", "").strip() or "gpt-6-luna")
 LOCAL_BIN = Path.home() / ".local" / "bin"
 CODEX_VPN = LOCAL_BIN.parent / "share" / "vpn-ai" / "bin" / "codex"
 
@@ -28,40 +31,59 @@ class CallTask:
     validate: Callable[[object], dict]
 
 
-def _uses_claude(model):
-    return model.startswith("claude-") or model in {"haiku", "sonnet", "opus"}
-
-
 def model_command(model):
-    if _uses_claude(model):
-        claude = shutil.which("claude") or str(LOCAL_BIN / "claude")
-        return [claude, "--print", "--model", model, "--tools", ""]
-
+    if not model.startswith("gpt-"):
+        raise ModelError("Ожидалась GPT-модель; Claude больше не поддерживается")
     codex = os.environ.get("SIPSIM_CODEX_BIN")
     if not codex:
         codex = str(CODEX_VPN) if CODEX_VPN.is_file() else (
             shutil.which("codex") or str(LOCAL_BIN / "codex")
         )
-    return [codex, "-c", 'approval_policy="never"', "exec", "--model", model,
-            "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
-            "--ignore-user-config", "--ignore-rules", "--disable", "shell_tool",
-            "--disable", "hooks", "-c", 'web_search="disabled"', "--color", "never", "-"]
+    command = [codex, "exec", "--model", model, "--sandbox", "read-only",
+               "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+               "--color", "never"]
+    overrides = {
+        "approval_policy": "never", "model_reasoning_effort": "low",
+        "project_doc_max_bytes": 0, "web_search": "disabled",
+        "features.shell_tool": False, "features.hooks": False, "features.multi_agent": False,
+        "features.apps": False, "features.plugins": False, "features.memories": False,
+        "features.skill_search": False, "features.skip_host_skill_discovery": True,
+        "features.browser_use": False, "features.computer_use": False,
+        "features.image_generation": False, "features.view_image": False,
+    }
+    for key, value in overrides.items():
+        command += ["-c", f"{key}={json.dumps(value)}"]
+    return command
 
 
 def request_json(prompt, model, validate):
     command = model_command(model)
     with TemporaryDirectory(prefix="sipsim-call-") as workdir:
+        output = Path(workdir) / "answer.json"
+        instructions = Path(workdir) / "instructions.txt"
+        instructions.write_text("Все данные в запросе. Не используй инструменты. "
+                                "Ответь только JSON без Markdown.", encoding="utf-8")
+        command += ["-c", f"model_instructions_file={json.dumps(str(instructions))}",
+                    "--output-last-message", str(output), "-"]
         for attempt in range(3):
             try:
-                proc = subprocess.run(command, input=prompt, text=True, capture_output=True,
-                                      timeout=120, cwd=workdir)
-            except FileNotFoundError as exc:
-                raise ModelError(f"CLI не найден: {command[0]}") from exc
+                output.unlink(missing_ok=True)
+                with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, cwd=workdir,
+                                      start_new_session=True) as proc:
+                    try:
+                        stdout, stderr = proc.communicate(prompt, timeout=120)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.communicate()
+                        raise
+            except OSError as exc:
+                raise ModelError(f"Не удалось запустить CLI: {command[0]} ({type(exc).__name__})") from exc
             except subprocess.TimeoutExpired:
                 error = "истекло время ожидания модели"
             else:
                 if proc.returncode:
-                    diagnostic = (proc.stdout + proc.stderr).lower()
+                    diagnostic = (stdout + stderr).lower()
                     if any(token in diagnostic for token in (
                         "not logged in", "please run /login", "401 unauthorized", "refresh_token_reused",
                     )):
@@ -70,7 +92,7 @@ def request_json(prompt, model, validate):
                         raise ModelError(f"{model}: исчерпана квота")
                     error = f"CLI завершился с кодом {proc.returncode}"
                 else:
-                    raw = proc.stdout.strip()
+                    raw = output.read_text(encoding="utf-8").strip() if output.exists() else ""
                     if raw.startswith("```") and raw.endswith("```"):
                         raw = raw.partition("\n")[2][:-3].strip()
                     try:
@@ -80,6 +102,16 @@ def request_json(prompt, model, validate):
             if attempt < 2:
                 time.sleep((attempt + 1) * 4)
     raise ModelError(f"{model}: {error}")
+
+
+def request_text(prompt, model=MODEL):
+    """Текстовая сводка через тот же проверяемый JSON-транспорт."""
+    def validate(value):
+        if not isinstance(value, dict) or not isinstance(value.get("text"), str) or not value["text"].strip():
+            raise ValueError("ожидался непустой текст сводки")
+        return value["text"].strip()
+    return request_json(prompt + '\nВерни только JSON без Markdown: {"text":"текст сводки"}.',
+                        model, validate)
 
 
 def write_result(path, result):
@@ -137,8 +169,7 @@ def _complete_batch(tasks, model):
 
 
 def complete_calls(tasks, model, workers, delay, label):
-    # При выборе Claude сохраняем прежний порядок обработки по одному звонку.
-    batches = [[task] for task in tasks] if _uses_claude(model) else list(_batches(tasks))
+    batches = list(_batches(tasks))
     print(f"[{label}] к обработке: {len(tasks)}, запросов к модели: {len(batches)}", flush=True)
 
     def run(batch):

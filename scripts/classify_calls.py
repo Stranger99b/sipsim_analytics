@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from manager_stats import load_phones_map, get_manager_name
 from export_excel import build_transcript_text
-from call_model import MODEL, CallTask, complete, complete_calls
+from call_model import CLASSIFY_MODEL as MODEL, CallTask, complete, complete_calls
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 CALLS_DIR = DATA_DIR / "calls"

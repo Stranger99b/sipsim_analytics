@@ -10,10 +10,7 @@
 import os
 import sys
 import json
-import shutil
-import subprocess
 import argparse
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from collections import Counter
@@ -195,25 +192,13 @@ def build_weekly_agent_block(end_date: datetime) -> str:
 
 
 def build_ai_block(data: dict) -> str:
-    claude_bin = shutil.which("claude") or "/home/user/.local/bin/claude"
+    from call_model import ModelError, request_text
     prompt = WEEKLY_AI_PROMPT.replace("{data}", json.dumps(data, ensure_ascii=False, indent=2))
-    for attempt in range(3):
-        try:
-            proc = subprocess.run(
-                [claude_bin, "--print", "--dangerously-skip-permissions", "-p", prompt],
-                capture_output=True, text=True, timeout=300,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout.strip()
-            if attempt < 2:
-                time.sleep((attempt + 1) * 15)
-        except subprocess.TimeoutExpired:
-            print(f"[run_weekly] AI timeout attempt {attempt+1}/3")
-            if attempt < 2:
-                time.sleep(15)
-        except Exception as e:
-            return f"[AI анализ: ошибка — {e}]"
-    return "[AI анализ недоступен]"
+    try:
+        return request_text(prompt)
+    except ModelError as exc:
+        print(f"[run_weekly] AI недоступен: {exc}", flush=True)
+        return "[AI анализ недоступен]"
 
 
 def main():
