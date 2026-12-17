@@ -33,9 +33,58 @@ DEEPGRAM_PARAMS = {
     "language": "ru",
     "punctuate": "true",
     "diarize": "true",
+    "multichannel": "true",
     "smart_format": "true",
     "utterances": "true",
 }
+
+
+def parse_transcript(results: dict) -> tuple[str, list[dict]]:
+    channels = results.get("channels", [])
+    multichannel = len(channels) > 1
+    utterances = []
+    for phrase in results.get("utterances", []):
+        text = phrase.get("transcript", "").strip()
+        if not text:
+            continue
+        channel = phrase["channel"] if multichannel else 0
+        utterance = {
+            "speaker": channel if multichannel else phrase.get("speaker", 0),
+            "start": phrase.get("start", 0),
+            "end": phrase.get("end", 0),
+            "text": text,
+        }
+        if multichannel:
+            utterance["channel"] = channel
+        utterances.append(utterance)
+
+    channel_texts = []
+    represented_channels = {phrase["speaker"] for phrase in utterances} if multichannel else set()
+    for channel, result in enumerate(channels):
+        alternatives = result.get("alternatives", [])
+        if not alternatives:
+            continue
+        best = alternatives[0]
+        text = best.get("transcript", "").strip()
+        if not text:
+            continue
+        channel_texts.append(text)
+        if multichannel and channel not in represented_channels:
+            words = best.get("words", [])
+            utterances.append({
+                "speaker": channel,
+                "channel": channel,
+                "start": words[0]["start"] if words else 0,
+                "end": words[-1]["end"] if words else 0,
+                "text": text,
+            })
+
+    utterances.sort(key=lambda phrase: phrase["start"])
+    transcript = " ".join(phrase["text"] for phrase in utterances) if multichannel and utterances else " ".join(channel_texts)
+    for phrase in utterances:
+        phrase["start"] = round(phrase["start"], 2)
+        phrase["end"] = round(phrase["end"], 2)
+    return transcript, utterances
 
 
 def transcribe_call(call: dict, force: bool = False) -> dict | None:
@@ -64,20 +113,7 @@ def transcribe_call(call: dict, force: bool = False) -> dict | None:
             timeout=300,
         )
         resp.raise_for_status()
-        data = resp.json()
-
-        channels = data.get("results", {}).get("channels", [])
-        alternatives = channels[0].get("alternatives", []) if channels else []
-        transcript_text = alternatives[0].get("transcript", "") if alternatives else ""
-
-        utterances = []
-        for u in data.get("results", {}).get("utterances", []):
-            utterances.append({
-                "speaker": u.get("speaker", 0),
-                "start": round(u.get("start", 0), 2),
-                "end": round(u.get("end", 0), 2),
-                "text": u.get("transcript", ""),
-            })
+        transcript_text, utterances = parse_transcript(resp.json()["results"])
 
         result = {
             "public_id": public_id,

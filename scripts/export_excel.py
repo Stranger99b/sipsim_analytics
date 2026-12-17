@@ -74,7 +74,10 @@ def build_transcript_text(transcript_data: dict) -> str:
         for u in utterances:
             secs = int(u.get("start", 0))
             m, s = divmod(secs, 60)
-            speaker = "Менеджер" if u.get("speaker", 0) == 0 else "Клиент  "
+            if "channel" in u:
+                speaker = f"Канал {u['channel'] + 1}"
+            else:
+                speaker = "Менеджер" if u.get("speaker", 0) == 0 else "Клиент  "
             lines.append(f"[{m}:{s:02d}]  {speaker}: {u.get('text', '')}")
         return "\n".join(lines)
     return transcript_data.get("transcript", "")

@@ -87,7 +87,7 @@ run_weekly.py → недельная сводка в Telegram
 | Компонент | Технология |
 |-----------|------------|
 | IP-телефония | [SIPSIM](https://sipsim.by) API v1 |
-| Транскрипция | [Deepgram](https://deepgram.com) nova-2, язык: ru, diarize |
+| Транскрипция | [Deepgram](https://deepgram.com) nova-2, язык: ru, `multichannel=true` и диаризация для моно |
 | Базовая оценка, темы, чеклисты и детальный разбор звонков | GPT через Codex CLI |
 | Отчёты | Telegram Bot API |
 | Excel | openpyxl |
