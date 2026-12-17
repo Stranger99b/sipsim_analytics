@@ -20,6 +20,7 @@ from classify_calls import (  # noqa
     build_transcript_text, CALLS_DIR, TRANSCRIPTS_DIR, TOPICS_DIR,
 )
 from call_model import MODEL, CallTask, complete, complete_calls
+from transcript_roles import CHANNEL_ROLE_HINT, has_channel_labels
 
 DATA_DIR = CALLS_DIR.parent
 SCRIPTS_DIR = DATA_DIR / "scripts"
@@ -67,6 +68,7 @@ PROMPT = """Ты — контролёр качества звонков тура
 Клиент выбирает НАПРАВЛЕНИЕ и ДАТУ ЗАЕЗДА из готовых групповых туров; менеджер называет заезды
 и наличие мест. Логики «подбор отелей под бюджет», как в авиатурах, тут НЕТ — бюджет не выясняют.
 Звонок отнесён к типу «{theme}». Оцени, выполнил ли менеджер СКРИПТ для этого типа.
+{role_hint}
 
 Ниже пункты скрипта. Для КАЖДОГО реши по транскрипту: done=true (выполнил) или false (нет).
 Если пункт по ситуации НЕ применим (в тексте пункта указано, когда), ставь applicable=false и done=true.
@@ -90,12 +92,15 @@ def scoring_task(pid, theme, out):
     tf = TRANSCRIPTS_DIR / f"{pid}.json"
     if not tf.exists():
         return None
-    text = build_transcript_text(json.loads(tf.read_text()))
+    transcript = json.loads(tf.read_text())
+    text = build_transcript_text(transcript)
     if not text or len(text.strip()) < 20:
         return None
     items = CHECKLISTS[theme]
     numbered = "\n".join(f"{i + 1}. {it}" for i, it in enumerate(items))
+    role_hint = CHANNEL_ROLE_HINT if has_channel_labels(transcript) else ""
     prompt = (PROMPT.replace("{theme}", theme).replace("{items}", numbered)
+              .replace("{role_hint}", role_hint)
               .replace("{transcript}", text))
 
     def validate(parsed):

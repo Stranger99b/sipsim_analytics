@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from manager_stats import load_phones_map, load_analyses_for_date, get_manager_name
 from call_model import MODEL, CallTask, ModelError, complete, complete_calls, write_result
+from transcript_roles import CHANNEL_ROLE_HINT, has_channel_labels
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 CALLS_DIR = DATA_DIR / "calls"
@@ -66,7 +67,7 @@ MANAGERS = _team.sipsim_managers()
 
 PROMPT = """Ты — наставник отдела продаж турагентства GoTrips (туры по России и СНГ).
 Разбери ВХОДЯЩИЙ телефонный разговор менеджера с клиентом как ТРЕНЕР — чтобы менеджер понял,
-что сделал не так и как надо. Speaker 0 обычно менеджер, Speaker 1 клиент.
+что сделал не так и как надо. {role_hint}
 
 Оценивай НЕ ТОЛЬКО продажу, но и КУЛЬТУРУ и ОТВЕТСТВЕННОСТЬ обслуживания:
 - Взял ли менеджер проблему НА СЕБЯ или ПЕРЕЛОЖИЛ вину — на принимающую сторону, «у нас не было
@@ -126,7 +127,11 @@ def _deep_task(public_id, out_file):
     if not text or len(text.strip()) < 20:
         return None
     text = text[:5000]
-    prompt = PROMPT.replace("{transcript}", text)
+    role_hint = (
+        "Метки Speaker — номера аудиоканалов. " + CHANNEL_ROLE_HINT
+        if has_channel_labels(tr) else "Speaker 0 обычно менеджер, Speaker 1 клиент."
+    )
+    prompt = PROMPT.replace("{role_hint}", role_hint).replace("{transcript}", text)
 
     def normalize(value):
         return " ".join(re.findall(r"\w+", value.casefold()))

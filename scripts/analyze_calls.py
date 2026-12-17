@@ -26,6 +26,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 from call_model import MODEL, CallTask, ModelError, complete, complete_calls, write_result
+from transcript_roles import CHANNEL_ROLE_HINT, has_channel_labels
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 CALLS_DIR = DATA_DIR / "calls"
@@ -53,7 +54,7 @@ issues для агентов (только из этого списка, ста�
 
 
 ANALYSIS_PROMPT = """Ты — аналитик колл-центра туристической компании GoTrips (Беларусь). Туры по России и СНГ.
-Тебе дана расшифровка телефонного разговора с диаризацией (speaker 0, speaker 1).
+Тебе дана расшифровка телефонного разговора с метками собеседников.
 
 ТИП ЗВОНКА: {call_type_ru}
 {call_type_hint}{agent_hint}
@@ -152,6 +153,9 @@ def _prepare_analysis(transcript_data, agents, force):
     else:
         call_type_ru = "ВХОДЯЩИЙ (клиент звонит в компанию)"
         call_type_hint = "Обычно Speaker 0 = менеджер (отвечает), Speaker 1 = клиент."
+
+    if has_channel_labels(transcript_data):
+        call_type_hint = "Метки Speaker — номера аудиоканалов. " + CHANNEL_ROLE_HINT
 
     agent_hint = AGENT_CALL_HINT.replace("{agent_name}", agent_name) if is_agent else ""
 
